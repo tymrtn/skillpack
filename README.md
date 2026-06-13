@@ -1,5 +1,8 @@
 # skillpack
 
+[![tests](https://github.com/tymrtn/skillpack/actions/workflows/test.yml/badge.svg)](https://github.com/tymrtn/skillpack/actions/workflows/test.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 **A reference implementation of the *compiled skill package* — a third distribution model for
 AI-agent skills.** An owned artifact: signed, carrying its own license terms, and *selectively
 opaque* (readable interface, protected substance). This repo demonstrates the format end to
