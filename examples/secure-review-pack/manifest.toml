@@ -1,0 +1,45 @@
+# Example compiled skill package — a small "secure code review" guide pack.
+#
+# Everything in this directory is ORIGINAL content authored for this demo. It is NOT copied
+# from vet's guide corpus; it only addresses vet's public issue-code names so a packaged pack
+# can be rendered into vet's documented guides.toml interface. See ../../adapters/vet.md.
+
+[package]
+name = "secure-review-pack"
+version = "0.1.0"
+author = "Example Security Co. (demonstration author)"
+interface = "interface.md"
+
+[license]
+spdx = "LicenseRef-skillpack-demo-proprietary"
+acceptance_required = true
+terms = """
+Demonstration license. The substance of this package is licensed for use by an AI agent on
+behalf of a license holder; it may not be redistributed verbatim or republished as source.
+This text stands in for whatever real terms an author would attach. It is not legal advice.
+"""
+
+# Map this pack's classes onto vet's public issue-code vocabulary (vet --list-issue-codes).
+[interop]
+insecure_code = "insecure_code"
+hardcoded_secret = "hardcoded_secret"
+
+# --- the two units of substance, each with its three independent policy knobs --------------
+
+# Bundled-key tier: sealed, but the key rides along. Honest obfuscation — it deters casual
+# copy/paste and marks the boundary; it is not confidentiality against a determined reader.
+[class.insecure_code]
+tier = "bundled-key"
+custody = "bundled"
+representations = ["verbatim", "derived"]
+license_acceptance_required = true
+log_access = true
+
+# Custodial tier: sealed, key withheld from the artifact. A loader must obtain the key from
+# the author/custodian. This is where the seal becomes more than obfuscation.
+[class.hardcoded_secret]
+tier = "custodial"
+custody = "author"
+representations = ["verbatim", "derived"]
+license_acceptance_required = true
+log_access = true

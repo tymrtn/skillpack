@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "skillpack"
+version = "0.1.0"
+description = "Reference implementation of the compiled skill package format: an owned, signed, selectively-opaque distribution artifact for AI-agent skills."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+authors = [{ name = "Tyler Martin", email = "ty@tmrtn.com" }]
+keywords = ["ai-agents", "skills", "distribution", "licensing", "code-review", "vet"]
+dependencies = ["cryptography>=42"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+skillpack = "skillpack.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/tymrtn/skillpack"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/skillpack"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

@@ -1,0 +1,24 @@
+skillpack
+Copyright 2026 Tyler Martin
+
+This product includes software developed by Tyler Martin, licensed under the
+Apache License, Version 2.0.
+
+------------------------------------------------------------------------------
+Relationship to Imbue vet (https://github.com/imbue-ai/vet)
+------------------------------------------------------------------------------
+This project interoperates with Imbue's "vet" tool but does NOT include, vendor,
+link, or derive from vet's source code, and does NOT redistribute vet's guide
+corpus or any other vet content. The only thing this project does with respect
+to vet is emit the publicly documented `guides.toml` configuration schema, and
+reference vet's public issue-code names, so that a compiled skill package can be
+consumed through vet's own documented extension mechanism.
+
+vet is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
+Nothing in this repository relicenses, or depends on, vet's AGPL-3.0 code.
+
+------------------------------------------------------------------------------
+Example content
+------------------------------------------------------------------------------
+All content under `examples/secure-review-pack/` is original demonstration
+material authored for this project. It is not copied from vet or any third party.

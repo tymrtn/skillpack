@@ -1,0 +1,17 @@
+# Build / packaging
+dist/
+build/
+*.egg-info/
+__pycache__/
+*.pyc
+
+# Local virtualenvs / tooling
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Generated demo artifacts and KEYS — never commit signing material
+*.skillpack
+*.key
+custodial-keys.json
+.vet/guides.toml
