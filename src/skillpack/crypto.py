@@ -16,6 +16,7 @@ bundled-key tier is honest obfuscation.
 
 from __future__ import annotations
 
+import hashlib
 import os
 
 from cryptography.exceptions import InvalidSignature
@@ -44,6 +45,17 @@ def private_key_hex(private_key: Ed25519PrivateKey) -> str:
 
 def signing_key_from_hex(hex_str: str) -> Ed25519PrivateKey:
     return Ed25519PrivateKey.from_private_bytes(bytes.fromhex(hex_str.strip()))
+
+
+def fingerprint(public_key_hex_str: str) -> str:
+    """A short, displayable fingerprint of a public key — for pinning and logs.
+
+    A bare signature only proves the artifact was signed by *some* key carried inside it.
+    To trust authorship, a verifier compares this fingerprint (or the full key) against one
+    obtained out of band. See ``load(expect_public_key=...)``.
+    """
+    digest = hashlib.sha256(bytes.fromhex(public_key_hex_str.strip())).hexdigest()
+    return "ed25519:" + digest[:16]
 
 
 def sign(private_key: Ed25519PrivateKey, message: bytes) -> str:

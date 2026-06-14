@@ -15,6 +15,8 @@ from .load import (
     KeyUnavailable,
     LicenseNotAccepted,
     LoadedPack,
+    PolicyViolation,
+    ProvenanceMismatch,
     SignatureInvalid,
     SkillpackError,
     load,
@@ -40,6 +42,8 @@ __all__ = [
     "ClassPolicy",
     "SkillpackError",
     "SignatureInvalid",
+    "ProvenanceMismatch",
+    "PolicyViolation",
     "LicenseNotAccepted",
     "KeyUnavailable",
 ]

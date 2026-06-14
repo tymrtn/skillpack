@@ -22,9 +22,24 @@ from __future__ import annotations
 from ..load import LoadedPack
 
 
-def _toml_escape_triple(text: str) -> str:
-    # Guard against a stray triple-quote in guide text breaking the TOML literal.
-    return text.replace('"""', '\\"\\"\\"')
+def _toml_multiline(text: str) -> str:
+    """Emit *text* as a valid TOML multiline string.
+
+    Prefer a multiline *literal* string (``'''...'''``): it performs no escape processing, so
+    backslashes — ``\\d+`` in a regex, Windows paths, LaTeX — pass through verbatim. A naive
+    basic triple-double-quote string would corrupt them. Fall back to an escaped basic string
+    only when the content cannot live in a literal (contains ``'''`` or ends in a quote).
+    """
+    # The leading newline after the opening delimiter is trimmed by TOML; the closing
+    # delimiter is glued to the last character so no trailing newline leaks into the value.
+    if "'''" not in text and not text.endswith("'"):
+        return "'''\n" + text + "'''"
+    # Basic-string fallback: escape backslashes first, then defuse any triple-quote run, and
+    # avoid a trailing quote merging with the closing delimiter.
+    esc = text.replace("\\", "\\\\").replace('"""', '""\\"')
+    if esc.endswith('"'):
+        esc = esc[:-1] + '\\"'
+    return '"""\n' + esc + '"""'
 
 
 def to_guides_toml(pack: LoadedPack, *, mode: str = "replace") -> str:
@@ -47,10 +62,8 @@ def to_guides_toml(pack: LoadedPack, *, mode: str = "replace") -> str:
     ]
     for class_name, issue_code in sorted(interop.items()):
         guide_text = pack.verbatim(class_name)  # license/key-gated open
-        body = _toml_escape_triple(guide_text.strip())
-        lines.append(f"[{issue_code}]")
-        lines.append(f'{mode} = """')
-        lines.append(body)
-        lines.append('"""')
+        # Quote the section key so unusual issue-code names can't break the table header.
+        lines.append(f'["{issue_code}"]')
+        lines.append(f"{mode} = {_toml_multiline(guide_text.strip())}")
         lines.append("")
     return "\n".join(lines)

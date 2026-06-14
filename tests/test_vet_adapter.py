@@ -39,3 +39,17 @@ def test_bad_mode_rejected(packed, key_provider):
     lp = load(artifact, accept_license=True, key_provider=key_provider)
     with pytest.raises(ValueError):
         vet_adapter.to_guides_toml(lp, mode="inject")
+
+
+def test_toml_multiline_handles_backslashes():
+    # Guide text routinely contains backslashes (regex, Windows paths). A naive basic-string
+    # writer corrupts them and produces invalid TOML; the literal-string writer must not.
+    text = r"Flag regex like \d+ and \w*, and paths like C:\Users\app\config."
+    parsed = tomllib.loads(f"replace = {vet_adapter._toml_multiline(text)}\n")
+    assert parsed["replace"] == text  # exact round-trip, backslashes intact
+
+
+def test_toml_multiline_handles_embedded_triple_quotes():
+    text = "A guide that mentions ''' and ends with a quote\""
+    parsed = tomllib.loads(f"replace = {vet_adapter._toml_multiline(text)}\n")
+    assert parsed["replace"] == text

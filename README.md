@@ -79,12 +79,13 @@ See [`adapters/vet.md`](adapters/vet.md) for the interop walkthrough.
   rides along — honest obfuscation), or `custodial` (sealed, key withheld). See
   [`policy.py`](src/skillpack/policy.py).
 - **Key-custody spectrum** — `none → bundled → platform → author`. Enforcement strength is
-  exactly key-custody strength, tier by tier. The `bundled-key` tier is labeled obfuscation in
-  the source, not security. See [`load.py`](src/skillpack/load.py).
+  *bounded by* key-custody strength — necessary, not sufficient (runtime integrity, attestation,
+  and output controls matter too). The `bundled-key` tier is labeled obfuscation in the source,
+  not security. See [`load.py`](src/skillpack/load.py).
 - **Representation by class** — a package carries the same unit as both a gated **verbatim**
-  representation and an open, lossy **derived** representation (summary + keyword index), so an
-  agent can *route over* a guide it isn't licensed to reproduce. See `_derived_representation`
-  in [`pack.py`](src/skillpack/pack.py).
+  representation and an open, lossy **derived** representation (a keyword index — no verbatim
+  lines), so an agent can *route over* a guide it isn't licensed to reproduce. See
+  `_derived_representation` in [`pack.py`](src/skillpack/pack.py).
 
 These three knobs are set by the author, by hand, per unit, and are kept **independent** —
 `tests/test_decoupling.py` enforces that the access policy and the representation choice never
@@ -97,19 +98,33 @@ The honest limits, conceded up front (they are the whole credibility of the idea
 - **It cannot prevent capture at first authorized use.** A licensed consumer that opens a
   guide has the cleartext. `emit-vet-guides` writes that cleartext into `guides.toml`, because
   that is the only thing `vet` can consume — and from there it enters a model prompt in the
-  clear. The protection does its work *at the boundary* (provenance, license acceptance,
-  per-open attribution), not after.
-- **Enforcement strength = key-custody strength.** The `bundled-key` tier is obfuscation; a
-  determined reader with the file recovers the key. Only `custodial` custody makes the seal
-  more than a speed bump.
+  clear. The protection does its work *at the boundary* — tamper-evidence, optional provenance
+  pinning (`--expect-key`), and license acceptance — not after.
+- **Enforcement strength is bounded by key custody.** The `bundled-key` tier is obfuscation; a
+  determined reader with the file recovers the key. Only `custodial` custody makes the seal more
+  than a speed bump — and even then, runtime integrity and output controls bound it further.
 - **For content that must enter the model context, the derived representation buys nothing.**
   Representation-by-class helps only where routing can happen on a lossy view; if the verbatim
   text has to reach the model to be useful, you are back to relying on the seal and the
   license.
 
-A lock is routinely defeated and is ubiquitous anyway — because it deters the opportunistic,
-makes the boundary unambiguous, and turns "they took it" into a provable, attributable event.
+A lock is routinely defeated and is ubiquitous anyway — because it deters the opportunistic and
+makes the boundary unambiguous. (The reference loader's access record is in-process and
+demo-grade; a durable, signed audit trail is future work — see [Known limitations](#known-limitations).)
 That is the design claim here. Nothing stronger.
+
+## Verifying provenance
+
+A bare signature proves a package is **unmodified**, not **who wrote it** — the signer's key
+travels inside the artifact. To verify authorship, pin the author's key (obtained out of band)
+with `--expect-key`:
+
+```bash
+skillpack inspect pack.skillpack --expect-key <author-public-key-hex>
+```
+
+Without `--expect-key` the loader reports `integrity OK (self-signed)`; with a matching key it
+reports `provenance VERIFIED`. The same flag works on `open` and `emit-vet-guides`.
 
 ## AGPL & clean-room
 
@@ -122,6 +137,26 @@ That is the design claim here. Nothing stronger.
 - **All example content** in `examples/secure-review-pack/` is original, authored here.
 
 `skillpack`'s own code is Apache-2.0 (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).
+
+## Known limitations
+
+This is a v0.1 reference implementation of a *format*, and it is deliberate about what it does
+**not** yet do:
+
+- **Provenance is opt-in, not assumed.** A signature alone is self-certifying; authorship is
+  only established when a verifier pins the key (`--expect-key`). There is no key directory,
+  web of trust, or transparency log here.
+- **Attribution is demo-grade.** The access log is an in-process list (class, tier, signer
+  fingerprint). A real deployment needs a durable, signed, tamper-evident record tied to a
+  verified identity. Per-license watermarking is described in the paper, not implemented here.
+- **Key handling is demo-grade.** Signing and custodial keys are written as plaintext hex/JSON
+  (mode `0600`). Production use wants a KMS/HSM or an agent that never writes raw keys to disk.
+- **Canonicalization is JSON sort-keys**, not full JCS/RFC 8785. Duplicate keys are rejected on
+  load, but a hardened format would adopt a standard canonical scheme.
+- **`bundled-key` is obfuscation by construction** — the key ships with the artifact. It marks
+  a boundary; it does not keep a determined holder out.
+- **Representation-by-class only helps where routing can act on the lossy view.** When the
+  verbatim text must reach the model to be useful, the derived view buys nothing.
 
 ## Tests
 

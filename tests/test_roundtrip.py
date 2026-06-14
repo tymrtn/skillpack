@@ -20,7 +20,11 @@ def test_bundled_key_class_round_trips(packed):
     lp = load(artifact, accept_license=True)
     text = lp.verbatim("insecure_code")  # bundled-key: opens without an external key
     assert "trust boundary" in text
-    assert lp.access_log == [{"class": "insecure_code", "tier": "bundled-key", "opened": True}]
+    assert len(lp.access_log) == 1
+    entry = lp.access_log[0]
+    assert entry["class"] == "insecure_code"
+    assert entry["tier"] == "bundled-key"
+    assert entry["provenance_pinned"] is False  # no expect_key was pinned
 
 
 def test_custodial_class_round_trips_with_key(packed, key_provider):

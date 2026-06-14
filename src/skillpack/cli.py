@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -26,22 +27,46 @@ from .load import SkillpackError, load
 from .pack import pack, write_artifact
 
 
+def _no_duplicate_keys(pairs):
+    seen: dict = {}
+    for key, value in pairs:
+        if key in seen:
+            raise SkillpackError(f"duplicate JSON key {key!r} in artifact — refusing to verify ambiguous input")
+        seen[key] = value
+    return seen
+
+
 def _read_artifact(path: str) -> dict:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=_no_duplicate_keys)
+    except json.JSONDecodeError as e:
+        raise SkillpackError(f"invalid JSON in {path}: {e}") from e
 
 
 def _make_key_provider(keys_path: str | None):
     if not keys_path:
         return None
     keys: dict[str, str] = json.loads(Path(keys_path).read_text(encoding="utf-8"))
-    return lambda key_id: bytes.fromhex(keys[key_id]) if key_id in keys else None
+    # The provider receives a context dict (see load.KeyProvider); release by key_id.
+    return lambda ctx: bytes.fromhex(keys[ctx["key_id"]]) if ctx.get("key_id") in keys else None
+
+
+def _write_secret(path: str, contents: str) -> None:
+    """Write key material with owner-only permissions (demo-grade; use a KMS for real keys)."""
+    p = Path(path)
+    p.write_text(contents, encoding="utf-8")
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
 
 
 def cmd_keygen(args) -> int:
     sk = crypto.generate_signing_key()
-    Path(args.out).write_text(crypto.private_key_hex(sk) + "\n", encoding="utf-8")
-    print(f"wrote private signing key -> {args.out}")
+    _write_secret(args.out, crypto.private_key_hex(sk) + "\n")
+    print(f"wrote private signing key -> {args.out} (mode 0600)")
     print(f"public key: {crypto.public_key_hex(sk)}")
+    print(f"fingerprint: {crypto.fingerprint(crypto.public_key_hex(sk))}  (pin this with --expect-key)")
     return 0
 
 
@@ -60,17 +85,23 @@ def cmd_pack(args) -> int:
         else:
             # Map class -> key_id -> key, the shape a key_provider expects.
             by_key_id = {f"{result.artifact['manifest']['name']}:{cls}": k for cls, k in result.custodial_keys.items()}
-            Path(args.custodial_out).write_text(json.dumps(by_key_id, indent=2) + "\n", encoding="utf-8")
-            print(f"wrote {len(by_key_id)} custodial key(s) -> {args.custodial_out} (give to the custodian, not the package)")
+            _write_secret(args.custodial_out, json.dumps(by_key_id, indent=2) + "\n")
+            print(f"wrote {len(by_key_id)} custodial key(s) -> {args.custodial_out} (mode 0600; give to the custodian, not the package)")
     return 0
 
 
 def cmd_inspect(args) -> int:
-    loaded = load(_read_artifact(args.pack))
+    loaded = load(_read_artifact(args.pack), expect_public_key=args.expect_key)
     m = loaded.artifact["manifest"]
     print(f"# {m['name']}  v{m['version']}  by {m['author']}  ({m['created']})")
     print(f"license: {m['license']['spdx']} (acceptance_required={m['license']['acceptance_required']})")
-    print("signature: VERIFIED\n")
+    if loaded.provenance_pinned:
+        print(f"signature: integrity OK + provenance VERIFIED against pinned key {loaded.signer_fingerprint}\n")
+    else:
+        print(
+            f"signature: integrity OK (self-signed by {loaded.signer_fingerprint}; "
+            "this proves the package is unmodified, NOT who authored it — pass --expect-key to verify provenance)\n"
+        )
     print("## interface\n" + loaded.interface().rstrip() + "\n")
     print("## classes")
     for c in m["classes"]:
@@ -91,6 +122,7 @@ def cmd_open(args) -> int:
         _read_artifact(args.pack),
         accept_license=args.accept_license,
         key_provider=_make_key_provider(args.custodial_keys),
+        expect_public_key=args.expect_key,
     )
     print(loaded.verbatim(args.cls))
     return 0
@@ -101,6 +133,7 @@ def cmd_emit_vet_guides(args) -> int:
         _read_artifact(args.pack),
         accept_license=args.accept_license,
         key_provider=_make_key_provider(args.custodial_keys),
+        expect_public_key=args.expect_key,
     )
     print(vet_adapter.to_guides_toml(loaded, mode=args.mode))
     return 0
@@ -124,6 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     ins = sub.add_parser("inspect", help="show the always-open surface (verifies signature)")
     ins.add_argument("pack")
+    ins.add_argument("--expect-key", help="pin provenance: require the signer's public key (hex) to match")
     ins.set_defaults(func=cmd_inspect)
 
     op = sub.add_parser("open", help="open one class's verbatim substance (gated)")
@@ -131,6 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
     op.add_argument("cls")
     op.add_argument("--accept-license", action="store_true")
     op.add_argument("--custodial-keys")
+    op.add_argument("--expect-key", help="pin provenance: require the signer's public key (hex) to match")
     op.set_defaults(func=cmd_open)
 
     ev = sub.add_parser("emit-vet-guides", help="render mapped classes into vet's guides.toml")
@@ -138,6 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--accept-license", action="store_true")
     ev.add_argument("--mode", default="replace", choices=["replace", "prefix", "suffix"])
     ev.add_argument("--custodial-keys")
+    ev.add_argument("--expect-key", help="pin provenance: require the signer's public key (hex) to match")
     ev.set_defaults(func=cmd_emit_vet_guides)
 
     return p

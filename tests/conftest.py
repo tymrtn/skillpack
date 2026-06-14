@@ -29,4 +29,5 @@ def packed(signing_key):
 @pytest.fixture
 def key_provider(packed):
     _, by_key_id = packed
-    return lambda key_id: bytes.fromhex(by_key_id[key_id]) if key_id in by_key_id else None
+    # The loader now passes a context dict (see load.KeyProvider); release by key_id.
+    return lambda ctx: bytes.fromhex(by_key_id[ctx["key_id"]]) if ctx.get("key_id") in by_key_id else None

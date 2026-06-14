@@ -57,7 +57,6 @@ def _derived_representation(text: str) -> dict:
     class whose verbatim text must enter the model context to be useful, the derived
     representation buys nothing and you are back to relying on the seal.
     """
-    first_line = next((ln.strip("# ").strip() for ln in text.splitlines() if ln.strip()), "")
     words = re.findall(r"[a-zA-Z][a-zA-Z\-]{3,}", text.lower())
     stop = {"that", "this", "with", "from", "into", "have", "when", "should", "which", "code", "than"}
     freq: dict[str, int] = {}
@@ -65,13 +64,19 @@ def _derived_representation(text: str) -> dict:
         if w not in stop:
             freq[w] = freq.get(w, 0) + 1
     keywords = [w for w, _ in sorted(freq.items(), key=lambda kv: (-kv[1], kv[0]))[:12]]
-    return {"summary": first_line, "keywords": keywords, "policy": "open"}
+    # A non-verbatim descriptor: a keyword index plus coarse size. Deliberately NOT a line
+    # copied from the guide — a copied first line would leak licensed substance for short or
+    # dense guides (see README "Known limitations").
+    summary = f"{len(keywords)} indexed terms across ~{len(text.split())} words"
+    return {"summary": summary, "keywords": keywords, "policy": "open"}
 
 
 def pack(source_dir: str | Path, signing_key: Ed25519PrivateKey, created: str) -> PackResult:
     """Compile *source_dir* into a signed artifact.
 
-    *created* is an explicit ISO date string (no implicit clock — keeps builds reproducible).
+    *created* is an explicit ISO date string (passed in rather than read from the clock).
+    Note: sealing draws a fresh random key and nonce per build, so artifacts are not
+    byte-for-byte reproducible even from identical inputs.
     """
     source_dir = Path(source_dir)
     manifest: Manifest = load_manifest(source_dir)

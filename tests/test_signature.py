@@ -37,3 +37,30 @@ def test_swapped_public_key_is_rejected(packed, signing_key):
     bad["public_key"] = crypto.public_key_hex(crypto.generate_signing_key())
     with pytest.raises(SignatureInvalid):
         load(bad)
+
+
+def test_self_signed_substitution_fails_provenance_pin(packed):
+    """A forged package re-signed by an attacker key passes *integrity* but fails a pin.
+
+    This is the honest boundary: a bare signature proves the package is unmodified, not who
+    authored it. Pinning the genuine author's key (expect_public_key) is what rejects the forgery.
+    """
+    from skillpack import ProvenanceMismatch, crypto
+    from skillpack.pack import canonical_digest
+
+    artifact, _ = packed
+    legit_pub = artifact["public_key"]
+
+    attacker = crypto.generate_signing_key()
+    forged = copy.deepcopy(artifact)
+    forged["manifest"]["author"] = "Imbue Security Team"
+    forged["public_key"] = crypto.public_key_hex(attacker)
+    forged["signature"] = crypto.sign(attacker, canonical_digest(forged))
+
+    # Integrity-only load accepts the forgery, but reports provenance is NOT pinned.
+    assert load(forged).provenance_pinned is False
+    # Pinning the real author's key rejects it.
+    with pytest.raises(ProvenanceMismatch):
+        load(forged, expect_public_key=legit_pub)
+    # The genuine package passes the same pin.
+    assert load(artifact, expect_public_key=legit_pub).provenance_pinned is True
