@@ -14,18 +14,23 @@ The loader enforces policy at consume time:
   whose substance blob does not match what its manifest declares (``PolicyViolation``).
 * **License acceptance is a floor.** It is required when *either* the global license or the
   class declares it — a class cannot opt out of a globally required acceptance.
-* **Attribution log.** Each open appends to an in-process ``access_log`` (class, tier, signer
-  fingerprint). This is a demonstration record, not a durable, signed, tamper-evident audit
-  trail — see the README "Known limitations".
+* **Attribution log.** Each open appends a timestamped, artifact-bound entry to ``access_log``;
+  ``write_access_log()`` persists it as append-only JSONL. It records what was opened, when, and
+  from which signed package — but it is not non-repudiable without an external identity binding
+  for the *opener* (see the README "Known limitations").
 """
 
 from __future__ import annotations
 
+import json
+import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
 
 from . import crypto
-from .pack import FORMAT, canonical_digest
+from .pack import FORMAT, artifact_digest, canonical_digest
 
 
 class SkillpackError(Exception):
@@ -78,6 +83,10 @@ class LoadedPack:
     @property
     def signer_fingerprint(self) -> str:
         return crypto.fingerprint(self.artifact["public_key"])
+
+    @property
+    def artifact_digest(self) -> str:
+        return artifact_digest(self.artifact)
 
     def interface(self) -> str:
         return self.artifact["interface_md"]
@@ -147,6 +156,7 @@ class LoadedPack:
                 "key_id": entry["key_id"],
                 "class": class_name,
                 "package": self.name,
+                "artifact_digest": self.artifact_digest,
                 "signer": self.artifact["public_key"],
                 "signer_fingerprint": self.signer_fingerprint,
             }
@@ -158,13 +168,29 @@ class LoadedPack:
         if meta["access"]["log_access"]:
             self.access_log.append(
                 {
+                    "open_id": uuid.uuid4().hex,
+                    "at": datetime.now(timezone.utc).isoformat(),
                     "class": class_name,
                     "tier": tier,
+                    "artifact_digest": self.artifact_digest,
                     "signer": self.signer_fingerprint,
                     "provenance_pinned": self.provenance_pinned,
                 }
             )
         return text
+
+    def write_access_log(self, path: str | Path) -> int:
+        """Append the access log to a durable JSONL sink; returns the number of entries written.
+
+        Each entry is timestamped and bound to the artifact digest, so it is a real, append-only
+        record of what was opened, when, and from which signed package. It is NOT, on its own,
+        non-repudiable: tying an open to the *opener's* verified identity requires an external
+        identity system (see the README "Known limitations").
+        """
+        with open(path, "a", encoding="utf-8") as fh:
+            for entry in self.access_log:
+                fh.write(json.dumps(entry, sort_keys=True) + "\n")
+        return len(self.access_log)
 
 
 def load(

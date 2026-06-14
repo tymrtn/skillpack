@@ -49,3 +49,4 @@ def test_custodian_sees_binding_context(packed):
     assert seen["class"] == "hardcoded_secret"
     assert seen["signer"] == artifact["public_key"]
     assert seen["signer_fingerprint"].startswith("ed25519:")
+    assert seen["artifact_digest"].startswith("sha256:")  # release bound to this artifact

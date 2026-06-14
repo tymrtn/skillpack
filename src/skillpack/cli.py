@@ -117,6 +117,13 @@ def cmd_inspect(args) -> int:
     return 0
 
 
+def _persist_log(loaded, log_path) -> None:
+    if not log_path:
+        return
+    n = loaded.write_access_log(log_path)
+    print(f"# wrote {n} access-log entr{'y' if n == 1 else 'ies'} -> {log_path}", file=sys.stderr)
+
+
 def cmd_open(args) -> int:
     loaded = load(
         _read_artifact(args.pack),
@@ -125,6 +132,7 @@ def cmd_open(args) -> int:
         expect_public_key=args.expect_key,
     )
     print(loaded.verbatim(args.cls))
+    _persist_log(loaded, args.log)
     return 0
 
 
@@ -136,6 +144,7 @@ def cmd_emit_vet_guides(args) -> int:
         expect_public_key=args.expect_key,
     )
     print(vet_adapter.to_guides_toml(loaded, mode=args.mode))
+    _persist_log(loaded, args.log)
     return 0
 
 
@@ -166,6 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
     op.add_argument("--accept-license", action="store_true")
     op.add_argument("--custodial-keys")
     op.add_argument("--expect-key", help="pin provenance: require the signer's public key (hex) to match")
+    op.add_argument("--log", help="append a timestamped, artifact-bound access record (JSONL) here")
     op.set_defaults(func=cmd_open)
 
     ev = sub.add_parser("emit-vet-guides", help="render mapped classes into vet's guides.toml")
@@ -174,6 +184,7 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--mode", default="replace", choices=["replace", "prefix", "suffix"])
     ev.add_argument("--custodial-keys")
     ev.add_argument("--expect-key", help="pin provenance: require the signer's public key (hex) to match")
+    ev.add_argument("--log", help="append a timestamped, artifact-bound access record (JSONL) here")
     ev.set_defaults(func=cmd_emit_vet_guides)
 
     return p

@@ -21,6 +21,7 @@ that are deliberately NOT placed in the artifact. The author hands those to a cu
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -42,10 +43,39 @@ class PackResult:
     custodial_keys: dict[str, str]
 
 
+def _assert_canonicalizable(value) -> None:
+    """Reject values that have no single canonical JSON form.
+
+    The signed bytes use sorted keys and tight separators — JCS-adjacent, sufficient for this
+    format's string/int/bool/list/object data. Floats have no canonical textual form (and so
+    different encoders disagree), so we forbid them outright rather than sign something a second
+    implementation might re-serialize differently.
+    """
+    if isinstance(value, float):
+        raise ValueError("artifact contains a float, which has no canonical form; use strings")
+    if isinstance(value, dict):
+        for v in value.values():
+            _assert_canonicalizable(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            _assert_canonicalizable(v)
+
+
 def canonical_digest(artifact: dict) -> bytes:
     """Bytes signed/verified: the artifact minus its own ``signature`` field, canonicalised."""
     body = {k: v for k, v in artifact.items() if k != "signature"}
+    _assert_canonicalizable(body)
     return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def artifact_digest(artifact: dict) -> str:
+    """A stable short digest of the artifact's *content* (signature excluded).
+
+    Binds a key-release decision or an access-log entry to the specific content being opened,
+    so a custodian can refuse keys for the wrong package/version and a log entry is anchored to
+    what was actually read.
+    """
+    return "sha256:" + hashlib.sha256(canonical_digest(artifact)).hexdigest()[:32]
 
 
 def _derived_representation(text: str) -> dict:

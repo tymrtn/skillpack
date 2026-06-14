@@ -146,13 +146,16 @@ This is a v0.1 reference implementation of a *format*, and it is deliberate abou
 - **Provenance is opt-in, not assumed.** A signature alone is self-certifying; authorship is
   only established when a verifier pins the key (`--expect-key`). There is no key directory,
   web of trust, or transparency log here.
-- **Attribution is demo-grade.** The access log is an in-process list (class, tier, signer
-  fingerprint). A real deployment needs a durable, signed, tamper-evident record tied to a
-  verified identity. Per-license watermarking is described in the paper, not implemented here.
+- **Attribution is durable, not non-repudiable.** Each open is timestamped and bound to the
+  artifact digest, and `--log` (or `write_access_log()`) persists an append-only JSONL record of
+  what was opened, when, and from which signed package. What it still lacks is a binding to the
+  *opener's* verified identity (and per-license watermarking, described in the paper) — those
+  need an external identity system.
 - **Key handling is demo-grade.** Signing and custodial keys are written as plaintext hex/JSON
-  (mode `0600`). Production use wants a KMS/HSM or an agent that never writes raw keys to disk.
-- **Canonicalization is JSON sort-keys**, not full JCS/RFC 8785. Duplicate keys are rejected on
-  load, but a hardened format would adopt a standard canonical scheme.
+  (mode `0600`). Whoever holds a custodial key can decrypt — that is what custody *means* — so
+  production use wants a KMS/HSM or an agent that never writes raw keys to disk.
+- **Canonicalization is JSON sort-keys** (JCS-adjacent), not full JCS/RFC 8785. Duplicate keys
+  and floats are rejected, but a hardened format would adopt a standard canonical scheme.
 - **`bundled-key` is obfuscation by construction** — the key ships with the artifact. It marks
   a boundary; it does not keep a determined holder out.
 - **Representation-by-class only helps where routing can act on the lossy view.** When the
