@@ -53,10 +53,17 @@ def test_bundle_inlines_verbatim_when_authorised(packed, key_provider):
     lp = load(artifact, accept_license=True, key_provider=key_provider)
     text = sb.to_skill_bundle(lp)
 
-    # With license accepted AND the custodial key supplied, both classes' guides are inlined.
-    assert text.count("**Guide (verbatim):**") == len(lp.class_names())
+    # With license accepted AND the custodial key supplied, every class that DECLARES a
+    # verbatim representation inlines its guide. An executable-only class never does — even
+    # fully authorised, its substance is invoked, not read.
+    verbatim_classes = [c for c in lp.class_names() if "verbatim" in lp.representations(c)]
+    assert text.count("**Guide (verbatim):**") == len(verbatim_classes)
     # The inlined content is the pack's ORIGINAL substance, not a placeholder.
     assert "trust boundary" in text
+    # The executable-only class gets an invocation note, and its sealed source stays sealed.
+    assert "Executable (result-only):" in text
+    assert "skillpack run" in text
+    assert "_BASE" not in text and "_CONTEXT" not in text  # the scoring table must not leak
 
 
 def test_bundle_withholds_class_when_not_authorised(packed):

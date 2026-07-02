@@ -24,7 +24,7 @@ This text stands in for whatever real terms an author would attach. It is not le
 insecure_code = "insecure_code"
 hardcoded_secret = "hardcoded_secret"
 
-# --- the two units of substance, each with its three independent policy knobs --------------
+# --- the three units of substance, each with its three independent policy knobs ------------
 
 # Bundled-key tier: sealed, but the key rides along. Honest obfuscation — it deters casual
 # copy/paste and marks the boundary; it is not confidentiality against a determined reader.
@@ -41,5 +41,16 @@ log_access = true
 tier = "custodial"
 custody = "author"
 representations = ["verbatim", "derived"]
+license_acceptance_required = true
+log_access = true
+
+# Executable: the substance is a scoring TABLE (category weights, context multipliers, gate
+# cutoffs) that is never served as text in any representation. `skillpack run` executes it in
+# an isolated subprocess and returns only the JSON result. The right shape for substance whose
+# output is much smaller than the substance itself — the agent uses the table, never sees it.
+[class.severity_score]
+tier = "custodial"
+custody = "author"
+representations = ["executable"]
 license_acceptance_required = true
 log_access = true

@@ -72,6 +72,14 @@ skillpack emit-vet-guides secure-review.skillpack --accept-license \
 # 5. ...or render the SAME pack into a plain-Markdown SKILL.md bundle — no vet, no tool to adopt.
 skillpack emit-skill-bundle secure-review.skillpack --accept-license \
     --custodial-keys custodial-keys.json > SKILL.md
+
+# 6. Result-only execution: an *executable* class is decrypted into an isolated subprocess and
+#    only its JSON result comes back. The sealed source — here, a severity-scoring table —
+#    never appears in the agent's prompt, output, or logs.
+skillpack run secure-review.skillpack severity_score --accept-license \
+    --custodial-keys custodial-keys.json \
+    --input '{"category": "sql_injection", "contexts": ["internet_facing"]}'
+# {"known": true, "severity": 10.0, "gate": "block"}
 ```
 
 Two consumers ship with the format, so adopting a pack never requires adopting a particular
@@ -110,15 +118,43 @@ These three knobs are set by the author, by hand, per unit, and are kept **indep
 `tests/test_decoupling.py` enforces that the access policy and the representation choice never
 determine key-release.
 
+## Result-only execution: `skillpack run`
+
+Every path above ends the same way: licensed cleartext in a model prompt, protected only at
+the boundary. `skillpack run` is the one path that doesn't. A class declared
+`representations = ["executable"]` carries executable substance (a `run(input: dict) -> dict`
+function — a scoring table, a validator's rule set, a private constant used but never
+returned). At invocation it is decrypted through the same gated load path as `open` —
+signature, license acceptance, key custody all still enforced — written to an owner-only
+tempdir, executed in a hermetic subprocess with an empty stdin, and removed; the caller
+receives **only** the JSON result. A failure surfaces only the exception's type name, never
+its message or traceback, because sealed code raising an error would otherwise quote itself
+onto a consumer-visible surface.
+
+What this buys: the substance is *used but never seen*. On a closed text API — where
+soft-prompts, adapters, and embedding-conditioning are unavailable — this is the only tier
+whose protected content never enters the model's context at all. The load-bearing test is
+[`tests/test_run.py`](tests/test_run.py): a sentinel string embedded in sealed source must be
+absent from the run result, the CLI stdout, and the error path.
+
+What it does not buy: the machine owner can still capture the plaintext at execution time —
+the subprocess and tempfile are on their hardware, under their uid. Key custody bounds apply
+exactly as before; on the `bundled-key` tier this is obfuscation like everything else. The
+right unit to seal this way is one whose **output is much smaller than its substance** (a
+10-line score from a 200-line rule table); a unit that emits its own substance as output gains
+nothing from the seal.
+
 ## A lock, not a vault
 
 The honest limits, conceded up front (they are the whole credibility of the idea):
 
-- **It cannot prevent capture at first authorized use.** A licensed consumer that opens a
-  guide has the cleartext. `emit-vet-guides` writes that cleartext into `guides.toml`, because
-  that is the only thing `vet` can consume — and from there it enters a model prompt in the
-  clear. The protection does its work *at the boundary* — tamper-evidence, optional provenance
-  pinning (`--expect-key`), and license acceptance — not after.
+- **It cannot prevent capture at first authorized use — for content served as text.** A
+  licensed consumer that opens a guide has the cleartext. `emit-vet-guides` writes that
+  cleartext into `guides.toml`, because that is the only thing `vet` can consume — and from
+  there it enters a model prompt in the clear. The protection does its work *at the boundary*
+  — tamper-evidence, optional provenance pinning (`--expect-key`), and license acceptance —
+  not after. (Executable classes served via `run` are the exception *at the agent boundary*:
+  used, not seen — though still capturable by the machine owner, per above.)
 - **Enforcement strength is bounded by key custody.** The `bundled-key` tier is obfuscation; a
   determined reader with the file recovers the key. Only `custodial` custody makes the seal more
   than a speed bump — and even then, runtime integrity and output controls bound it further.

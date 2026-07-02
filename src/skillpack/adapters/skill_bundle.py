@@ -21,7 +21,9 @@ What it renders, and why each part is here:
   membership signal and states plainly that the raw keywords were withheld — a withheld class is
   never reconstructable from this open surface. For a class whose verbatim substance the loader
   actually opened, the full guide text is inlined under it; opening is license- and key-gated by
-  the loader, exactly as for vet.
+  the loader, exactly as for vet. An **executable-only** class (no ``verbatim`` in its declared
+  representations) is never inlined at all — the bundle emits an invocation note pointing at
+  ``skillpack run``, because that class's substance is exercised, not read.
 
 Like every adapter, this is a "lock, not a vault": once a verbatim class is rendered into the
 bundle it is cleartext that an agent will read. The pack's protection did its work at the
@@ -137,6 +139,22 @@ def to_skill_bundle(pack: LoadedPack) -> str:
         parts.append("")
         parts.extend(_derived_block(pack, class_name))
         parts.append("")
+        reps = pack.representations(class_name)
+        if "verbatim" not in reps:
+            # Not servable as text on ANY surface — the load layer enforces this too, but the
+            # bundle states it affirmatively rather than as a policy failure. An executable
+            # class is *invoked*, and only its JSON result is ever visible.
+            if "executable" in reps:
+                parts.append(
+                    f"**Executable (result-only):** this class has no readable representation. "
+                    f"Invoke it with `skillpack run <pack> {class_name} --input '{{...}}'` — the "
+                    f"sealed substance runs in an isolated subprocess and only the JSON result "
+                    f"is returned."
+                )
+            else:
+                parts.append("_This class declares no verbatim representation; nothing to inline._")
+            parts.append("")
+            continue
         try:
             guide = pack.verbatim(class_name)  # license/key-gated open
         except _WITHHELD as e:

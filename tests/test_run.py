@@ -23,6 +23,7 @@ import pytest
 
 from skillpack import cli
 from skillpack import loads
+from skillpack.load import PolicyViolation
 from skillpack.run import NotExecutable, run_class
 
 
@@ -298,3 +299,45 @@ def test_run_input_file_and_stdin(tmp_path, author_key, capsys, monkeypatch):
     )
     assert code != 0
     assert "at most one" in err
+
+
+# --- representation gate: executable-only substance is never servable as text ----------------
+#
+# Regression for a real leak: `emit-skill-bundle` used to inline the sealed SOURCE of an
+# executable-only class into SKILL.md as if it were a text guide, because verbatim() never
+# consulted the class's declared representations. The gate lives in the load layer so every
+# text surface — `open`, both emitters, and anything written later — is covered at once.
+
+def test_verbatim_refuses_executable_only_class(tmp_path, author_key, capsys):
+    """A class without "verbatim" in its representations cannot be opened as text at all."""
+    src = _write_pack_source(tmp_path, tier="bundled-key", custody="bundled", source=ADDER_SOURCE)
+    artifact = tmp_path / "p.skillpack"
+    _pack(src, author_key, artifact, capsys)
+
+    loaded = loads(artifact.read_text(encoding="utf-8"), accept_license=True)
+    with pytest.raises(PolicyViolation):
+        loaded.verbatim("calc")
+    # ...while the declared executable representation still runs.
+    assert run_class(loaded, "calc", {"a": 1, "b": 1}) == {"sum": 2, "used_secret": True}
+
+
+def test_open_cli_refuses_executable_only_class(tmp_path, author_key, capsys):
+    """`skillpack open` on an executable-only class errors, source-free, pointing at `run`."""
+    src = _write_pack_source(tmp_path, tier="bundled-key", custody="bundled", source=ADDER_SOURCE)
+    artifact = tmp_path / "p.skillpack"
+    _pack(src, author_key, artifact, capsys)
+    code, out, err = _run_cli(["open", str(artifact), "calc", "--accept-license"], capsys)
+    assert code != 0
+    assert SENTINEL not in (out + err)
+    assert "skillpack run" in (out + err)
+
+
+def test_skill_bundle_never_inlines_executable_source(tmp_path, author_key, capsys):
+    """The bundle carries an invocation note for an executable-only class — never its source."""
+    src = _write_pack_source(tmp_path, tier="bundled-key", custody="bundled", source=ADDER_SOURCE)
+    artifact = tmp_path / "p.skillpack"
+    _pack(src, author_key, artifact, capsys)
+    code, out, _ = _run_cli(["emit-skill-bundle", str(artifact), "--accept-license"], capsys)
+    assert code == 0
+    assert SENTINEL not in out, "sealed executable source leaked into the skill bundle"
+    assert "skillpack run" in out  # the affirmative invocation note

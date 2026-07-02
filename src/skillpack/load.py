@@ -146,8 +146,27 @@ class LoadedPack:
         """
         return class_seal_aad(self.name, class_name, tier, key_id)
 
-    def verbatim(self, class_name: str) -> str:
+    def representations(self, class_name: str) -> list[str]:
+        """The class's declared representations, read from the *verified* manifest."""
+        return list(self._class_meta(class_name).get("representations", []))
+
+    def verbatim(self, class_name: str, *, _for_execution: bool = False) -> str:
         meta = self._class_meta(class_name)
+
+        # Representation gate: a class that does not declare "verbatim" is not servable as
+        # text on ANY consumer surface — `open`, an emitter, anything. The one caller allowed
+        # through is the sealed runner (``_for_execution=True``), which is exercising the
+        # class's declared "executable" representation and returns only the result. Without
+        # this gate, an executable-only class's substance would leak through every text path.
+        reps = meta.get("representations", [])
+        if "verbatim" not in reps and not _for_execution:
+            raise PolicyViolation(
+                f"class {class_name!r} declares no verbatim representation "
+                f"(representations={reps}); its substance is not servable as text. "
+                f"An executable class is invoked with `skillpack run`, which returns only "
+                f"the JSON result."
+            )
+
         entry = self.artifact["substance"][class_name]
         self._check_policy(meta, entry)
 

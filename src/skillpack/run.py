@@ -142,7 +142,8 @@ def run_class(
     if not is_executable_class(loaded, class_name):
         raise NotExecutable(
             f"class {class_name!r} is not declared executable; add \"executable\" to its "
-            f"representations to run it (it can still be opened as text with `skillpack open`)"
+            f"representations to run it (a class that also declares \"verbatim\" can still "
+            f"be opened as text with `skillpack open`)"
         )
     if not isinstance(payload, dict):
         raise RunError("input must be a JSON object (dict), e.g. {} or {\"x\": 1}")
@@ -150,7 +151,9 @@ def run_class(
     # Decrypt through the gated path: signature, license, custodial key, AAD binding, and access
     # logging are all enforced here exactly as for `open`. The plaintext source lives only in this
     # local variable and the private temp file below — it never returns to the caller.
-    source = loaded.verbatim(class_name)
+    # ``_for_execution=True`` bypasses ONLY the representation gate (this call is the declared
+    # "executable" representation being exercised); every other policy check still applies.
+    source = loaded.verbatim(class_name, _for_execution=True)
 
     # An isolated, owner-only directory the consumer never sees. mkdtemp creates it 0o700.
     workdir = tempfile.mkdtemp(prefix="skillpack-run-")
