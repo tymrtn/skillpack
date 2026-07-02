@@ -30,11 +30,19 @@ from pathlib import Path
 from typing import Callable
 
 from . import crypto
-from .pack import FORMAT, artifact_digest, canonical_digest
+from .pack import FORMAT, artifact_digest, canonical_digest, class_seal_aad
 
 
 class SkillpackError(Exception):
     pass
+
+
+class MalformedArtifact(SkillpackError):
+    """The input is not a well-formed artifact (duplicate keys, floats, bad shape).
+
+    Raised *before* any signature or policy check. These are structural defects that make the
+    artifact ambiguous to canonicalise or sign, so the loader refuses to reason about it at all.
+    """
 
 
 class SignatureInvalid(SkillpackError):
@@ -129,6 +137,15 @@ class LoadedPack:
         else:
             raise PolicyViolation(f"class {name!r}: unknown tier {tier!r}")
 
+    def _seal_aad(self, class_name: str, tier: str, *, key_id: str) -> bytes:
+        """Rebuild the AAD a sealed class was sealed under, from the *signed* package identity.
+
+        Drawing the package name + class + tier from the verified manifest (never the blob's
+        self-report) is what makes the seal transplant-resistant: a custodial blob carried over
+        from another package will be opened under *this* package's AAD and fail authentication.
+        """
+        return class_seal_aad(self.name, class_name, tier, key_id)
+
     def verbatim(self, class_name: str) -> str:
         meta = self._class_meta(class_name)
         entry = self.artifact["substance"][class_name]
@@ -148,12 +165,17 @@ class LoadedPack:
             text = entry["text"]
         elif tier == "bundled-key":
             key = bytes.fromhex(entry["bundled_key"])
-            text = crypto.open_sealed(key, entry, associated_data=class_name.encode()).decode("utf-8")
+            aad = self._seal_aad(class_name, tier, key_id="")
+            text = crypto.open_sealed(key, entry, associated_data=aad).decode("utf-8")
         else:  # custodial
             if self.key_provider is None:
                 raise KeyUnavailable(f"class {class_name!r} is custodial; no key_provider supplied")
+            # The key_id the loader trusts is rebuilt from the signed package name + class,
+            # NOT read from the (untrusted) blob. This is also what we hand the custodian and
+            # what we bind into the AAD, so a relabelled/transplanted blob cannot match.
+            key_id = f"{self.name}:{class_name}"
             context = {
-                "key_id": entry["key_id"],
+                "key_id": key_id,
                 "class": class_name,
                 "package": self.name,
                 "artifact_digest": self.artifact_digest,
@@ -162,8 +184,16 @@ class LoadedPack:
             }
             key = self.key_provider(context)
             if key is None:
-                raise KeyUnavailable(f"custodian denied key for {entry['key_id']!r}")
-            text = crypto.open_sealed(key, entry, associated_data=class_name.encode()).decode("utf-8")
+                raise KeyUnavailable(f"custodian denied key for {key_id!r}")
+            aad = self._seal_aad(class_name, tier, key_id=key_id)
+            try:
+                text = crypto.open_sealed(key, entry, associated_data=aad).decode("utf-8")
+            except Exception as e:  # InvalidTag etc. — most likely a transplanted/relabelled blob
+                raise PolicyViolation(
+                    f"class {class_name!r}: sealed substance failed authentication under this "
+                    f"package's identity — the blob was sealed for a different package/class "
+                    f"(transplant) or has been tampered with"
+                ) from e
 
         if meta["access"]["log_access"]:
             self.access_log.append(
@@ -193,6 +223,69 @@ class LoadedPack:
         return len(self.access_log)
 
 
+def _reject_duplicate_keys(pairs):
+    """``object_pairs_hook`` that refuses a JSON object containing a repeated key.
+
+    A duplicate key makes the document ambiguous: the canonical digest the signer computed and
+    the dict a parser hands back can disagree about which value is in force, which is a
+    signature-stripping foothold. We reject the input outright rather than silently keep "last
+    wins". Used by :func:`loads`.
+    """
+    seen: dict = {}
+    for key, value in pairs:
+        if key in seen:
+            raise MalformedArtifact(
+                f"duplicate JSON key {key!r} in artifact — refusing to load ambiguous input"
+            )
+        seen[key] = value
+    return seen
+
+
+def loads(
+    text: str,
+    *,
+    accept_license: bool = False,
+    key_provider: KeyProvider | None = None,
+    expect_public_key: str | None = None,
+) -> LoadedPack:
+    """Parse *text* into an artifact and :func:`load` it, defending the parse step too.
+
+    Prefer this over ``load(json.loads(text))`` when you hold raw bytes/text: a bare
+    ``json.loads`` silently collapses duplicate keys ("last wins"), which can hide a key the
+    signer committed to. ``loads`` installs an ``object_pairs_hook`` that rejects duplicates so
+    a consumer is defended at the parse boundary, not only inside the CLI.
+    """
+    try:
+        artifact = json.loads(text, object_pairs_hook=_reject_duplicate_keys)
+    except json.JSONDecodeError as e:
+        raise MalformedArtifact(f"invalid JSON: {e}") from e
+    return load(
+        artifact,
+        accept_license=accept_license,
+        key_provider=key_provider,
+        expect_public_key=expect_public_key,
+    )
+
+
+def _reject_malformed_input(artifact: dict) -> None:
+    """Pre-signature guard against input that has no single canonical form.
+
+    Runs *before* the signature check because it concerns whether the artifact can be
+    canonicalised at all — not whether it is authentic. A float has no canonical textual form,
+    so two implementations can disagree on the signed bytes; ``canonical_digest`` already
+    forbids it, and we surface that as a clean ``MalformedArtifact`` rather than a bare
+    ``ValueError`` so a library consumer of ``load`` catches it under one exception family.
+
+    (Duplicate JSON keys are the other no-canonical-form defect; they can only be caught at
+    *parse* time — see :func:`loads` / :func:`_reject_duplicate_keys` — because by the time a
+    dict exists the duplication has already collapsed.)
+    """
+    try:
+        canonical_digest(artifact)  # raises ValueError on a float anywhere in the body
+    except ValueError as e:
+        raise MalformedArtifact(str(e)) from e
+
+
 def load(
     artifact: dict,
     *,
@@ -204,9 +297,19 @@ def load(
 
     ``expect_public_key`` (hex) pins provenance: the artifact's signer must match it, or
     ``ProvenanceMismatch`` is raised. Omit it to get integrity only (self-signed).
+
+    The malformed-input guard (no float-bearing input — see :func:`_reject_malformed_input`)
+    runs here, so a library consumer calling ``load(json.loads(text))`` is defended exactly
+    like the CLI rather than only on the CLI's read path. It runs *before* signature
+    verification because it concerns whether the artifact can be canonicalised at all. The
+    tier-shape guard (substance matches its signed manifest tier) is enforced lazily in
+    :meth:`LoadedPack.verbatim` — also in this library, so a ``load(...).verbatim(...)``
+    consumer is defended without going through the CLI. Duplicate-key rejection can only happen
+    at parse time — use :func:`loads` (or the CLI) when you hold raw text, not a parsed dict.
     """
     if artifact.get("format") != FORMAT:
         raise SkillpackError(f"unknown format {artifact.get('format')!r}; expected {FORMAT!r}")
+    _reject_malformed_input(artifact)
     pub = artifact.get("public_key", "")
     if not crypto.verify(pub, artifact.get("signature", ""), canonical_digest(artifact)):
         raise SignatureInvalid("package signature does not verify — tampered or wrong key")

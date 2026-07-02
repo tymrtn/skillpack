@@ -10,7 +10,7 @@ vet issue code:
 
 - **`insecure_code`** — flags common application-security defects introduced by a diff
   (injection, unsafe deserialization, weak crypto, SSRF, and similar classes).
-- **`hardcoded_secret`** — flags credentials, keys, and tokens committed into source.
+- **`hardcoded_secret`** — credentials, keys, and tokens in source (custodial; category only).
 
 ## How it is protected
 

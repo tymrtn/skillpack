@@ -15,11 +15,13 @@ from .load import (
     KeyUnavailable,
     LicenseNotAccepted,
     LoadedPack,
+    MalformedArtifact,
     PolicyViolation,
     ProvenanceMismatch,
     SignatureInvalid,
     SkillpackError,
     load,
+    loads,
 )
 from .manifest import Manifest, load_manifest
 from .pack import PackResult, pack, write_artifact
@@ -33,6 +35,7 @@ __all__ = [
     "PackResult",
     "write_artifact",
     "load",
+    "loads",
     "LoadedPack",
     "load_manifest",
     "Manifest",
@@ -41,6 +44,7 @@ __all__ = [
     "Access",
     "ClassPolicy",
     "SkillpackError",
+    "MalformedArtifact",
     "SignatureInvalid",
     "ProvenanceMismatch",
     "PolicyViolation",

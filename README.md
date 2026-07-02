@@ -68,9 +68,17 @@ skillpack open secure-review.skillpack hardcoded_secret --accept-license \
 mkdir -p .vet
 skillpack emit-vet-guides secure-review.skillpack --accept-license \
     --custodial-keys custodial-keys.json > .vet/guides.toml
+
+# 5. ...or render the SAME pack into a plain-Markdown SKILL.md bundle — no vet, no tool to adopt.
+skillpack emit-skill-bundle secure-review.skillpack --accept-license \
+    --custodial-keys custodial-keys.json > SKILL.md
 ```
 
-See [`adapters/vet.md`](adapters/vet.md) for the interop walkthrough.
+Two consumers ship with the format, so adopting a pack never requires adopting a particular
+tool: [`adapters/vet.md`](adapters/vet.md) renders into `vet`'s `guides.toml`, and
+[`adapters/skill_bundle.md`](adapters/skill_bundle.md) renders into a single plain-Markdown
+`SKILL.md` any agent runtime can read. To target your own tool, follow the ~20-line recipe in
+[`docs/writing-adapters.md`](docs/writing-adapters.md).
 
 ## The three design properties, in code
 
@@ -83,9 +91,20 @@ See [`adapters/vet.md`](adapters/vet.md) for the interop walkthrough.
   and output controls matter too). The `bundled-key` tier is labeled obfuscation in the source,
   not security. See [`load.py`](src/skillpack/load.py).
 - **Representation by class** — a package carries the same unit as both a gated **verbatim**
-  representation and an open, lossy **derived** representation (a keyword index — no verbatim
-  lines), so an agent can *route over* a guide it isn't licensed to reproduce. See
-  `_derived_representation` in [`pack.py`](src/skillpack/pack.py).
+  representation and an open, lossy **derived** representation, so an agent can *route over* a
+  guide it isn't licensed to reproduce. The derived view is a **de-salienced, alphabetised,
+  capped term set** (no counts, no ranking, coarse size band): it answers "does this guide
+  mention SSRF / deserialization?" without reconstructing the guide's emphasis. It is capped by
+  an **absolute coverage fraction** of the guide's distinct vocabulary, so even a short, flat
+  guide (where no term repeats) cannot retain ~100% of its content words. A **custodial** class
+  goes further: its open derived view is reduced to a coarse, lossy **membership** signal — a
+  ≤8 set of hash-bucketed category tokens, with the raw routing keywords suppressed entirely —
+  so the withheld substance is not reconstructable from any open surface (bundle included). The
+  earlier salience-ranked, count-bearing index is available only as an explicit per-class opt-in
+  (`derived_verbatim = true`), because a ranked keyword list of a short, dense guide is itself
+  a recognisable fingerprint of the protected text — and that opt-in is **forbidden on the
+  custodial tier** (manifest/`validate` rejects it). See `_derived_representation` in
+  [`pack.py`](src/skillpack/pack.py).
 
 These three knobs are set by the author, by hand, per unit, and are kept **independent** —
 `tests/test_decoupling.py` enforces that the access policy and the representation choice never
@@ -106,7 +125,8 @@ The honest limits, conceded up front (they are the whole credibility of the idea
 - **For content that must enter the model context, the derived representation buys nothing.**
   Representation-by-class helps only where routing can happen on a lossy view; if the verbatim
   text has to reach the model to be useful, you are back to relying on the seal and the
-  license.
+  license. The derived view is now de-salienced (no ranking or counts) so it does not itself
+  leak a fingerprint of the protected text, but it is a *routing* aid, not a second copy.
 
 A lock is routinely defeated and is ubiquitous anyway — because it deters the opportunistic and
 makes the boundary unambiguous. (The reference loader's access record is in-process and
@@ -154,12 +174,24 @@ This is a v0.1 reference implementation of a *format*, and it is deliberate abou
 - **Key handling is demo-grade.** Signing and custodial keys are written as plaintext hex/JSON
   (mode `0600`). Whoever holds a custodial key can decrypt — that is what custody *means* — so
   production use wants a KMS/HSM or an agent that never writes raw keys to disk.
-- **Canonicalization is JSON sort-keys** (JCS-adjacent), not full JCS/RFC 8785. Duplicate keys
-  and floats are rejected, but a hardened format would adopt a standard canonical scheme.
+- **Canonicalization is JSON sort-keys** (JCS-adjacent), not full JCS/RFC 8785. Floats are
+  rejected inside `load()` (so a library consumer of `load(json.loads(text))` is defended, not
+  only the CLI), and duplicate keys are rejected at parse time by `loads()`/the CLI, but a
+  hardened format would adopt a standard canonical scheme.
 - **`bundled-key` is obfuscation by construction** — the key ships with the artifact. It marks
   a boundary; it does not keep a determined holder out.
 - **Representation-by-class only helps where routing can act on the lossy view.** When the
-  verbatim text must reach the model to be useful, the derived view buys nothing.
+  verbatim text must reach the model to be useful, the derived view buys nothing. The default
+  derived view is de-salienced (alphabetised, no counts, peak terms shaved, coarse size band)
+  so it supports a membership/routing test without exposing the guide's emphasis; opting a
+  class into the legacy salience-ranked index (`derived_verbatim`) re-introduces that leak by
+  the author's explicit choice.
+
+- **Seal binding is per-package.** A sealed unit's AEAD associated data binds the package name,
+  class, tier, and (custodial) key_id, all drawn from the *signed manifest* at open time. A
+  sealed custodial blob therefore cannot be transplanted into a different package and opened
+  even if its key leaks — but this binds a unit to a *package identity*, not to an external
+  transparency log; it is integrity for the seal, not a substitute for key custody.
 
 ## Tests
 

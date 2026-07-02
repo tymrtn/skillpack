@@ -63,6 +63,12 @@ class ClassPolicy:
     #: text (gated by tier/custody/access); ``derived`` is a looser-policy representation
     #: (summary + keyword index) an agent can route over without reproducing the original.
     representations: tuple[str, ...] = ("verbatim",)
+    #: Opt-in: emit the *salience-ranked, count-bearing* derived index for this class. OFF by
+    #: default because a ranked keyword index of a short, dense guide is a recognisable
+    #: fingerprint of the protected substance. Leave it False unless the author has decided
+    #: this class's routing view may leak emphasis. Only meaningful when ``derived`` is among
+    #: ``representations``.
+    derived_verbatim: bool = False
 
     def validate(self) -> None:
         # These are *consistency* checks that reject nonsensical pairings (a key holder for an
@@ -77,3 +83,17 @@ class ClassPolicy:
             raise ValueError(f"class {self.name!r}: sealed tier requires a non-'none' custody")
         if self.tier is Tier.BUNDLED_KEY and self.custody is not Custody.BUNDLED:
             raise ValueError(f"class {self.name!r}: tier 'bundled-key' implies custody 'bundled'")
+        # A CUSTODIAL class withholds its substance behind a key the artifact does not carry, so
+        # its *open* derived view must stay lossy (coarse category buckets, never the raw routing
+        # keywords). ``derived_verbatim`` opts a class into the salience-ranked, count-bearing
+        # index — a recognisable fingerprint of the protected text — which would re-expose on the
+        # open surface exactly the substance custody was meant to gate. Forbid the combination so
+        # an author cannot accidentally undo the custodial seal through the routing view.
+        if self.tier is Tier.CUSTODIAL and self.derived_verbatim:
+            raise ValueError(
+                f"class {self.name!r}: derived_verbatim is forbidden on the custodial tier — a "
+                f"custodial class's substance is key-gated, so its open routing view must stay "
+                f"lossy (coarse category buckets only). Set derived_verbatim = false (or drop it) "
+                f"for this class, or move it off the custodial tier if the routing view may leak "
+                f"emphasis."
+            )

@@ -81,11 +81,38 @@ def generate_content_key() -> bytes:
     return AESGCM.generate_key(bit_length=256)
 
 
+def seal_aad(fields: dict[str, str]) -> bytes:
+    """Build canonical associated-data bytes from a small set of identity fields.
+
+    The AAD is the immovable identity of a sealed unit: it is authenticated (not encrypted)
+    by AES-GCM, so any of these fields the *opener* reconstructs must match exactly what the
+    *sealer* committed to, or ``decrypt`` fails. We bind the package name, class name, tier,
+    and — for withheld-key (custodial) units — the ``key_id``. That is what stops a sealed
+    custodial blob from being lifted out of one package and pasted into another (a different
+    package name yields different AAD, so GCM authentication fails) and stops a sealed unit
+    from being silently relabelled in place (a different class/tier yields different AAD).
+
+    The encoding is a sorted, length-prefixed, NUL-free join so no two distinct field maps can
+    collide on the same byte string. We deliberately do NOT bind the whole-artifact digest:
+    the digest is computed over the ciphertext, which depends on the AAD, so binding it would
+    be circular. The package name + key_id give a stable identity that does not depend on the
+    sealed bytes.
+    """
+    parts: list[bytes] = []
+    for k in sorted(fields):
+        v = fields[k]
+        kb = k.encode("utf-8")
+        vb = v.encode("utf-8")
+        parts.append(f"{len(kb)}:".encode("ascii") + kb + f"={len(vb)}:".encode("ascii") + vb)
+    return b"\x1f".join(parts)
+
+
 def seal(key: bytes, plaintext: bytes, associated_data: bytes = b"") -> dict[str, str]:
     """Seal *plaintext* under *key*. Returns a JSON-serialisable dict.
 
-    The associated_data is authenticated but not encrypted; we bind the class name to the
-    ciphertext so a sealed unit cannot be silently relabelled inside a package.
+    The associated_data is authenticated but not encrypted; we bind a unit's stable identity
+    (package, class, tier, key_id — see :func:`seal_aad`) to the ciphertext so a sealed unit
+    cannot be silently relabelled inside a package, nor transplanted into a different package.
     """
     nonce = os.urandom(NONCE_BYTES)
     ciphertext = AESGCM(key).encrypt(nonce, plaintext, associated_data)
